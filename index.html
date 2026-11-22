@@ -1726,20 +1726,97 @@ document.getElementById('global-sem').value = appState.context.sem;
 document.getElementById('global-kelas').value = appState.context.kelas;
 navigate('dashboard');
 </script>
-  <!-- KODE SINKRONISASI OTOMATIS KE GOOGLE FIREBASE V3 -->
-<script>
-    const FIREBASE_DB_URL = "https://daftar-nilai-kelas-5-sdn-4-plb-default-rtdb.asia-southeast1.firebasedatabase.app";
+<!-- KODE SINKRONISASI + LAYAR KUNCI PENUH FIREBASE V7 -->
+<div id="layar-kunci-sdn4" style="position: fixed; inset: 0; z-index: 999999; background: rgba(20, 83, 45, 0.98); font-family: sans-serif; display: flex; align-items: center; justify-content: center; padding: 20px;">
+  <div style="background: #ffffff; color: #0f172a; padding: 32px 28px; border-radius: 22px; max-width: 400px; width: 100%; text-align: center; border-top: 8px solid #f97316; border-bottom: 6px solid #facc15; box-shadow: 0 25px 60px rgba(0,0,0,0.5);">
+    <div style="width: 60px; height: 60px; border-radius: 16px; background: #14532d; color: #fde047; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 18px; margin: 0 auto 14px auto; border: 2px solid #facc15;">SDN4</div>
+    <h2 style="color: #14532d; font-size: 20px; margin-bottom: 6px;">SDN 4 PULUBALA</h2>
+    <p id="status-sync-sdn4" style="font-size: 13px; color: #475569; margin-bottom: 20px; line-height: 1.5;">🔒 Akses terbatas. Silakan masuk menggunakan akun <b>belajar.id</b> atau Gmail guru SDN 4 Pulubala yang terdaftar.</p>
+    <button type="button" id="btn-google-login" style="background: #15803d; color: #ffffff; border: none; padding: 12px 20px; border-radius: 12px; font-weight: bold; font-size: 14px; cursor: pointer; width: 100%; box-shadow: 0 4px 12px rgba(21,128,61,0.3);">Masuk dengan Akun Google</button>
+  </div>
+</div>
 
+<div id="bar-status-kecil" style="display: none; position: fixed; bottom: 14px; right: 14px; z-index: 999998; background: #14532d; color: #fff; padding: 8px 14px; border-radius: 999px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); font-family: sans-serif; font-size: 12px; align-items: center; gap: 8px; border: 2px solid #facc15;">
+  <span id="teks-status-kecil">✅ Cloud Aktif</span>
+  <button type="button" id="btn-google-logout" style="background: #ef4444; color: #fff; border: none; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: bold; cursor: pointer;">Keluar</button>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+
+<script>
   (function() {
-    const dbEndpoint = FIREBASE_DB_URL.replace(/\/$/, "") + "/data_nilai_agama_1_6.json";
+    const firebaseConfig = {
+      apiKey: "AIzaSyB1a3-QSKurbiRYaOgAVoCLAfIIYTpnkYU",
+      authDomain: "daftar-nilai-kelas-5-sdn-4-plb.firebaseapp.com",
+      databaseURL: "https://daftar-nilai-kelas-5-sdn-4-plb-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "daftar-nilai-kelas-5-sdn-4-plb",
+      storageBucket: "daftar-nilai-kelas-5-sdn-4-plb.firebasestorage.app",
+      messagingSenderId: "955991273682",
+      appId: "1:955991273682:web:f17df6ec4c14c242807d0b"
+    };
+
+    const NODE_DATA = "data_nilai_agama_1_6";
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    const auth = firebase.auth();
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    const dbBaseUrl = firebaseConfig.databaseURL + "/" + NODE_DATA + ".json";
+    let currentToken = null;
     let lastJsonSent = "";
     let isSyncing = false;
+    let syncInterval = null;
 
-    async function tarikDariCloud() {
+    const layarKunci = document.getElementById("layar-kunci-sdn4");
+    const barKecil = document.getElementById("bar-status-kecil");
+    const statusEl = document.getElementById("status-sync-sdn4");
+    const teksKecilEl = document.getElementById("teks-status-kecil");
+    const btnLogin = document.getElementById("btn-google-login");
+    const btnLogout = document.getElementById("btn-google-logout");
+
+    btnLogin.addEventListener("click", function() {
+      statusEl.innerHTML = "⏳ Membuka jendela login Google...";
+      auth.signInWithPopup(provider).catch(function(err) {
+        if (err.code === "auth/popup-blocked") {
+          auth.signInWithRedirect(provider);
+        } else {
+          statusEl.innerHTML = "⚠️ Gagal login: " + err.message;
+        }
+      });
+    });
+
+    btnLogout.addEventListener("click", function() {
+      localStorage.clear();
+      sessionStorage.clear();
+      auth.signOut().then(function() {
+        location.reload();
+      });
+    });
+
+    async function verifikasiDanTarikData() {
+      if (!currentToken) return;
       try {
-        const res = await fetch(dbEndpoint + "?t=" + Date.now());
+        const res = await fetch(dbBaseUrl + "?auth=" + currentToken + "&t=" + Date.now());
+        if (res.status === 401 || res.status === 403) {
+          localStorage.clear();
+          layarKunci.style.display = "flex";
+          barKecil.style.display = "none";
+          statusEl.innerHTML = "<span style='color:#dc2626; font-weight:bold;'>⛔ AKSES DITOLAK!</span><br>Email Anda tidak terdaftar sebagai guru SDN 4 Pulubala. Silakan keluar dan pilih akun yang terdaftar.";
+          btnLogin.innerText = "Ganti Akun Google";
+          return;
+        }
+
         const cloudData = await res.json();
-        if (cloudData && typeof cloudData === "object") {
+        // Email sah! Buka layar kunci aplikasi
+        layarKunci.style.display = "none";
+        barKecil.style.display = "flex";
+        teksKecilEl.innerText = "✅ Cloud Aktif";
+
+        if (cloudData && typeof cloudData === "object" && !cloudData.error) {
           let berubah = false;
           for (const key in cloudData) {
             if (localStorage.getItem(key) !== cloudData[key]) {
@@ -1761,7 +1838,7 @@ navigate('dashboard');
     }
 
     async function kirimKeCloud() {
-      if (isSyncing) return;
+      if (isSyncing || !currentToken) return;
       const semuaData = {};
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -1772,12 +1849,15 @@ navigate('dashboard');
 
       isSyncing = true;
       try {
-        await fetch(dbEndpoint, {
+        const res = await fetch(dbBaseUrl + "?auth=${currentToken}", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: currentJson
         });
-        lastJsonSent = currentJson;
+        if (res.ok) {
+          lastJsonSent = currentJson;
+          teksKecilEl.innerText = "✅ Tersimpan ke Cloud";
+        }
       } catch (e) {
         console.error("Gagal kirim cloud:", e);
       } finally {
@@ -1785,167 +1865,26 @@ navigate('dashboard');
       }
     }
 
-    window.addEventListener("load", async () => {
-      await tarikDariCloud();
-      setInterval(kirimKeCloud, 3000);
+    auth.onAuthStateChanged(async function(user) {
+      if (user) {
+        currentToken = await user.getIdToken();
+        statusEl.innerHTML = "⏳ Memeriksa izin akun <b>" + user.email + "</b>...";
+        await verifikasiDanTarikData();
+        if (syncInterval) clearInterval(syncInterval);
+        syncInterval = setInterval(async function() {
+          if (auth.currentUser) currentToken = await auth.currentUser.getIdToken();
+          kirimKeCloud();
+        }, 4000);
+      } else {
+        currentToken = null;
+        if (syncInterval) clearInterval(syncInterval);
+        layarKunci.style.display = "flex";
+        barKecil.style.display = "none";
+      }
     });
   })();
 </script>
-<!-- KODE PASSWORD MANDIRI GURU V6 (UNIVERSAL & RINGKAS) -->
-<script>
-(function() {
-  var PIN_ADMIN = "sdn4plb";
-  var KEY_PASS = "kunci_mandiri_guru_sdn4plb";
-  var terbuka = {};
-  var salah = {};
 
-  function getPass() {
-    try { return JSON.parse(localStorage.getItem(KEY_PASS) || "{}"); } catch (e) { return {}; }
-  }
-  function setPass(id, val) {
-    var d = getPass(); d[id] = val; localStorage.setItem(KEY_PASS, JSON.stringify(d));
-  }
-
-  function cariTarget(teks) {
-    var t = (teks || "").replace(/\s+/g, " ").trim();
-    if (/^Kelas\s*1$/i.test(t)) return { id: "kls_1", label: "Kelas 1" };
-    if (/^Kelas\s*2$/i.test(t)) return { id: "kls_2", label: "Kelas 2" };
-    if (/^Kelas\s*3$/i.test(t)) return { id: "kls_3", label: "Kelas 3" };
-    if (/^Kelas\s*4$/i.test(t)) return { id: "kls_4", label: "Kelas 4" };
-    if (/^Kelas\s*5$/i.test(t)) return { id: "kls_5", label: "Kelas 5" };
-    if (/^Kelas\s*6$/i.test(t)) return { id: "kls_6", label: "Kelas 6" };
-    if (/^(Nilai\s*)?Agama$/i.test(t) || /^PAI$/i.test(t)) return { id: "mapel_agama", label: "Nilai Agama" };
-    return null;
-  }
-
-  function kunciLayarAwal() {
-    var awal = { id: "kls_1", label: "Kelas 1" };
-    var selects = document.querySelectorAll("select");
-    for (var i = 0; i < selects.length; i++) {
-      var s = selects.item(i);
-      var txt = s.selectedIndex >= 0 ? s.options.item(s.selectedIndex).text : "";
-      var info = cariTarget(txt);
-      if (info) { awal = info; break; }
-    }
-    if (!terbuka[awal.id]) bukaModal(awal.id, awal.label, null);
-  }
-
-  window.addEventListener("load", function() { setTimeout(kunciLayarAwal, 500); });
-
-  document.addEventListener("change", function(e) {
-    var el = e.target;
-    if (el && el.tagName === "SELECT") {
-      var txt = el.selectedIndex >= 0 ? el.options.item(el.selectedIndex).text : "";
-      var info = cariTarget(txt);
-      if (info && !terbuka[info.id]) {
-        e.stopImmediatePropagation();
-        var prev = el.dataset.prevVal || "";
-        bukaModal(info.id, info.label, function(ok) {
-          if (ok) { el.dataset.prevVal = el.value; el.dispatchEvent(new Event("change", { bubbles: true })); }
-          else { el.value = prev; }
-        });
-      } else { el.dataset.prevVal = el.value; }
-    }
-  }, true);
-
-  document.addEventListener("click", function(e) {
-    if (e.target.closest("#modal-kunci-kelas")) return;
-    var el = e.target;
-    for (var i = 0; i < 4 && el; i++) {
-      var info = cariTarget(el.innerText);
-      if (info && !terbuka[info.id]) {
-        e.stopImmediatePropagation();
-        e.preventDefault();
-        var klikTarget = el;
-        bukaModal(info.id, info.label, function(ok) { if (ok) klikTarget.click(); });
-        return;
-      }
-      el = el.parentElement;
-    }
-  }, true);
-
-  function bukaModal(id, label, cb) {
-    var old = document.getElementById("modal-kunci-kelas");
-    if (old) old.remove();
-    var db = getPass();
-    var ada = Boolean(db[id]);
-
-    var ov = document.createElement("div");
-    ov.id = "modal-kunci-kelas";
-    ov.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;font-family:sans-serif;";
-
-    if (!ada) {
-      ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:340px;width:100%;padding:22px;text-align:center;">' +
-        '<div style="font-size:28px;margin-bottom:8px;">🔑</div>' +
-        '<h3 style="margin:0 0 6px;font-size:18px;">Buat Password ' + label + '</h3>' +
-        '<p style="margin:0 0 12px;font-size:13px;color:#555;">Buat password khusus (min. 4 karakter) untuk mengunci ' + label + '.</p>' +
-        '<input id="p1" type="password" placeholder="Password baru..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px;">' +
-        '<input id="p2" type="password" placeholder="Ulangi password..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px;">' +
-        '<p id="err" style="margin:0 0 10px;font-size:12px;color:red;display:none;"></p>' +
-        '<div style="display:flex;gap:8px;">' +
-        '<button id="batal" style="flex:1;padding:10px;border:1px solid #ccc;background:#f5f5f5;border-radius:8px;cursor:pointer;">Batal</button>' +
-        '<button id="simpan" style="flex:1;padding:10px;border:none;background:#059669;color:#fff;border-radius:8px;font-weight:bold;cursor:pointer;">Simpan & Masuk</button>' +
-        '</div></div>';
-      document.body.appendChild(ov);
-      document.getElementById("p1").focus();
-      document.getElementById("simpan").onclick = function() {
-        var v1 = document.getElementById("p1").value, v2 = document.getElementById("p2").value, er = document.getElementById("err");
-        if (v1.length < 4) { er.textContent = "Minimal 4 karakter!"; er.style.display = "block"; return; }
-        if (v1 !== v2) { er.textContent = "Ulangan password tidak cocok!"; er.style.display = "block"; return; }
-        setPass(id, v1); terbuka[id] = true; salah[id] = 0; ov.remove(); if (cb) cb(true);
-      };
-      document.getElementById("batal").onclick = function() { ov.remove(); if (cb) cb(false); };
-    } else {
-      ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:340px;width:100%;padding:22px;text-align:center;">' +
-        '<div style="font-size:28px;margin-bottom:8px;">🔒</div>' +
-        '<h3 style="margin:0 0 6px;font-size:18px;">Akses ' + label + '</h3>' +
-        '<p style="margin:0 0 12px;font-size:13px;color:#555;">Masukkan password guru ' + label + '.</p>' +
-        '<input id="pinp" type="password" placeholder="Ketik password..." style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #ccc;border-radius:8px;margin-bottom:8px;">' +
-        '<div id="err" style="margin:0 0 10px;font-size:12px;color:#b91c1c;background:#fef2f2;padding:8px;border-radius:6px;display:none;"></div>' +
-        '<div style="display:flex;gap:8px;margin-bottom:12px;">' +
-        '<button id="batal" style="flex:1;padding:10px;border:1px solid #ccc;background:#f5f5f5;border-radius:8px;cursor:pointer;">Batal</button>' +
-        '<button id="masuk" style="flex:1;padding:10px;border:none;background:#800020;color:#fff;border-radius:8px;font-weight:bold;cursor:pointer;">Masuk</button>' +
-        '</div>' +
-        '<div style="display:flex;justify-content:space-between;border-top:1px solid #eee;padding-top:8px;">' +
-        '<button id="ganti" style="background:none;border:none;color:#059669;font-size:11px;text-decoration:underline;cursor:pointer;">Ubah Password</button>' +
-        '<button id="reset" style="background:none;border:none;color:#666;font-size:11px;text-decoration:underline;cursor:pointer;">Lupa? Reset Admin</button>' +
-        '</div></div>';
-      document.body.appendChild(ov);
-      var inp = document.getElementById("pinp"), er = document.getElementById("err");
-      inp.focus();
-      function cek() {
-        if (inp.value === db[id]) { terbuka[id] = true; salah[id] = 0; ov.remove(); if (cb) cb(true); }
-        else {
-          salah[id] = (salah[id] || 0) + 1;
-          er.innerHTML = salah[id] >= 3
-            ? "⚠️ <b>PERINGATAN: Salah password " + salah[id] + " kali!</b> Klik <i>Lupa? Reset Admin</i> jika lupa."
-            : "Password salah! (Salah " + salah[id] + " dari 3 kali).";
-          er.style.display = "block"; inp.value = ""; inp.focus();
-        }
-      }
-      document.getElementById("masuk").onclick = cek;
-      inp.onkeydown = function(e) { if (e.key === "Enter") cek(); };
-      document.getElementById("batal").onclick = function() { ov.remove(); if (cb) cb(false); };
-      document.getElementById("ganti").onclick = function() {
-        var lama = prompt("Masukkan PASSWORD LAMA " + label + ":");
-        if (lama !== db[id]) { if (lama !== null) alert("Password lama salah!"); return; }
-        var b1 = prompt("Masukkan PASSWORD BARU (min. 4 karakter):");
-        if (!b1 || b1.length < 4) { alert("Minimal 4 karakter!"); return; }
-        var b2 = prompt("Ulangi PASSWORD BARU:");
-        if (b1 !== b2) { alert("Tidak cocok!"); return; }
-        setPass(id, b1); salah[id] = 0; alert("✅ Password berhasil diubah!"); ov.remove(); bukaModal(id, label, cb);
-      };
-      document.getElementById("reset").onclick = function() {
-        var pin = prompt("Masukkan PIN Admin (" + PIN_ADMIN + ") untuk reset " + label + ":");
-        if (pin === PIN_ADMIN) {
-          var d = getPass(); delete d[id]; localStorage.setItem(KEY_PASS, JSON.stringify(d));
-          salah[id] = 0; alert("✅ Password direset! Silakan buat password baru."); ov.remove(); bukaModal(id, label, cb);
-        } else if (pin !== null) { alert("❌ PIN Admin salah!"); }
-      };
-    }
-  }
-})();
-</script>
 
 </body>
 </html>
