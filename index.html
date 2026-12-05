@@ -295,10 +295,7 @@
   <div class="nav-item" onclick="navigate('siswa')" data-page="siswa">
     <span class="nav-dot" style="background:#0d6efd"></span> Data Master Siswa
   </div>
-  <div class="nav-item" onclick="navigate('perangkat')" data-page="perangkat">
-    <span class="nav-dot" style="background:#fd7e14"></span> Perangkat Pembelajaran (TP/BAB)
-  </div>
-
+ 
   <div class="nav-group-title">Penilaian Mata Pelajaran</div>
   <div id="mapel-nav-list"></div>
 
@@ -1183,10 +1180,10 @@ function renderMapel(container, rec, mapelId) {
           <div class="card-title">Daftar Nilai ${mapel.name} — ${kelas}</div>
           <small style="color:var(--text-muted);">Tahun Ajaran ${ta} • Semester ${sem} (Kolom otomatis sinkron dengan Perangkat Pembelajaran)</small>
         </div>
-                <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-yellow btn-sm" onclick="selectedPerangkatMapel='${mapelId}'; navigate('perangkat');">⚙️ Kelola TP/BAB Mapel Ini</button>
-          <button class="btn btn-danger btn-sm" onclick="resetMapelScores('${mapelId}')">🗑️ Kosongkan Nilai</button>
+                     <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-yellow btn-sm" onclick="sinkronOtomatisDariPerangkat('${mapelId}', true)">🔄 Tarik TP & Asesmen dari Perangkat</button>
           <button class="btn btn-green btn-sm" onclick="manualSave()">💾 Simpan Nilai</button>
+          <button class="btn btn-danger btn-sm" onclick="resetMapelScores('${mapelId}')">🗑️ Kosongkan Nilai</button>
         </div>
       </div>
 
@@ -1194,10 +1191,10 @@ function renderMapel(container, rec, mapelId) {
 
       <div class="sub-tabs">
         <div class="sub-tab ${activeMapelTab === 'formatif' ? 'active' : ''}" onclick="activeMapelTab='formatif'; renderCurrentPage();">
-          1. Penilaian Formatif (${tps.length} TP)
+          1. Penilaian Formatif (${tps.length} TP / Asesmen TP)
         </div>
         <div class="sub-tab ${activeMapelTab === 'sumatif' ? 'active' : ''}" onclick="activeMapelTab='sumatif'; renderCurrentPage();">
-          2. Penilaian Sumatif (${babs.length} BAB + SAS)
+          2. Penilaian Sumatif (${babs.length} BAB / Asesmen BAB & SAS)
         </div>
         <div class="sub-tab ${activeMapelTab === 'akhir' ? 'active' : ''}" onclick="activeMapelTab='akhir'; renderCurrentPage();">
           3. Nilai Akhir & Deskripsi Capaian
@@ -1224,104 +1221,122 @@ function cocokanNamaMapel(namaA, namaB) {
   return a && b && (a === b || a.includes(b) || b.includes(a));
 }
 
-function syncTpDariAtpPerangkat() {
+function sinkronOtomatisDariPerangkat(mapelId, tampilkanNotif) {
   const pUtama = getDataPerangkatUtama();
-  if (!pUtama || !Array.isArray(pUtama.atpList)) {
-    return alert('Data Perangkat Pembelajaran belum ditemukan di browser ini. Pastikan aplikasi Perangkat Pembelajaran sudah terbuka dan tersinkron.');
+  if (!pUtama) {
+    if (tampilkanNotif) alert('Data Perangkat Pembelajaran belum terbaca. Pastikan aplikasi Perangkat sudah terbuka.');
+    return;
   }
   const rec = ensureContextData();
-  const { sem, kelas } = appState.context;
-  const kelasAngka = String(kelas).replace(/[^0-9]/g, '') || '1';
-  const semAngka = String(sem).replace(/[^0-9]/g, '') || '1';
-  const mapelObj = MAPEL_LIST.find(m => m.id === selectedPerangkatMapel);
-  const namaMapel = mapelObj ? mapelObj.name : selectedPerangkatMapel;
-
-  const atpCocok = pUtama.atpList.filter(a =>
-    String(a.kelas) === kelasAngka &&
-    String(a.semester || '1') === semAngka &&
-    cocokanNamaMapel(a.mapel, namaMapel)
-  );
-  if (!atpCocok.length) {
-    return alert('Belum ada data ATP untuk Kelas ' + kelasAngka + ' Semester ' + semAngka + ' Mapel ' + namaMapel + ' di Menu 5.');
-  }
-
-  rec.perangkat[selectedPerangkatMapel].tps = atpCocok.map((a, idx) => ({
-    id: a.id || ('tp_atp_' + idx + '_' + Date.now()),
-    kode: a.kodeTp || ('TP ' + (idx + 1)),
-    elemen: a.elemen || '-',
-    deskripsi: a.tujuanPembelajaran || ''
-  }));
-  autoSave();
-  renderCurrentPage();
-  showToast(atpCocok.length + ' TP berhasil ditarik otomatis dari ATP (Menu 5)!');
-}
-
-function syncAsesmenDariPerangkat() {
-  const pUtama = getDataPerangkatUtama();
-  if (!pUtama) return alert('Data Perangkat Pembelajaran belum ditemukan.');
-  const rec = ensureContextData();
-  const { sem, kelas } = appState.context;
-  const kelasAngka = String(kelas).replace(/[^0-9]/g, '') || '1';
-  const semAngka = String(sem).replace(/[^0-9]/g, '') || '1';
-  const mapelObj = MAPEL_LIST.find(m => m.id === selectedPerangkatMapel);
-  const namaMapel = mapelObj ? mapelObj.name : selectedPerangkatMapel;
-
-  const babSet = new Map();
-  (pUtama.atpList || []).filter(a => String(a.kelas) === kelasAngka && String(a.semester || '1') === semAngka && cocokanNamaMapel(a.mapel, namaMapel))
-    .forEach(a => { if (a.bab && !babSet.has(a.bab)) babSet.set(a.bab, a.kontenMateri || a.bab); });
-  (pUtama.asesmenList || []).filter(as => String(as.kelas) === kelasAngka && String(as.semester || '1') === semAngka && cocokanNamaMapel(as.mapel, namaMapel))
-    .forEach((as, i) => {
-      const label = (as.jenis ? '[' + as.jenis.toUpperCase() + '] ' : '') + (as.bab || as.judul || ('Asesmen ' + (i + 1)));
-      if (!babSet.has(label)) babSet.set(label, as.tujuanPembelajaran || as.materi || label);
-    });
-
-  if (!babSet.size) {
-    return alert('Belum ada data BAB / Asesmen (Menu 13-15) untuk Kelas ' + kelasAngka + ' Semester ' + semAngka + ' Mapel ' + namaMapel + '.');
-  }
-  let idx = 1;
-  rec.perangkat[selectedPerangkatMapel].babs = Array.from(babSet.entries()).map(([kode, lingkup]) => ({
-    id: 'bab_sync_' + idx++ + '_' + Date.now(),
-    kode: kode,
-    lingkup: lingkup
-  }));
-  autoSave();
-  renderCurrentPage();
-  showToast(babSet.size + ' kolom Sumatif / Asesmen (Menu 13-15) berhasil ditarik!');
-}
-
-function renderPanelPilihAsesmenPerangkat(rec, mapelId) {
-  const pUtama = getDataPerangkatUtama();
-  if (!pUtama) return '';
   const { sem, kelas } = appState.context;
   const kelasAngka = String(kelas).replace(/[^0-9]/g, '') || '1';
   const semAngka = String(sem).replace(/[^0-9]/g, '') || '1';
   const mapelObj = MAPEL_LIST.find(m => m.id === mapelId);
   const namaMapel = mapelObj ? mapelObj.name : mapelId;
 
-  const daftarAsesmen = (pUtama.asesmenList || []).filter(as =>
+  // 1. Tarik TP dari ATP (Menu 5) + Asesmen Akhir TP (Menu 13)
+  const atpCocok = (pUtama.atpList || []).filter(a =>
+    String(a.kelas) === kelasAngka &&
+    String(a.semester || '1') === semAngka &&
+    cocokanNamaMapel(a.mapel, namaMapel)
+  );
+  const asesmenTpCocok = (pUtama.asesmenList || []).filter(as =>
+    as.jenis === 'tp' &&
     String(as.kelas) === kelasAngka &&
     String(as.semester || '1') === semAngka &&
     cocokanNamaMapel(as.mapel, namaMapel)
   );
-  if (!daftarAsesmen.length) return '';
+
+  const tpBaru = [];
+  atpCocok.forEach((a, idx) => {
+    tpBaru.push({
+      id: a.id || ('tp_atp_' + idx),
+      kode: a.kodeTp || ('TP ' + (idx + 1)),
+      elemen: a.elemen || '-',
+      deskripsi: a.tujuanPembelajaran || ''
+    });
+  });
+  asesmenTpCocok.forEach((as, idx) => {
+    const kodeAs = as.kodeTp || ('Asesmen TP ' + (idx + 1));
+    if (!tpBaru.some(t => t.kode === kodeAs)) {
+      tpBaru.push({
+        id: as.id || ('as_tp_' + idx),
+        kode: kodeAs,
+        elemen: as.elemen || 'Asesmen TP',
+        deskripsi: as.tujuanPembelajaran || as.judul || kodeAs
+      });
+    }
+  });
+  if (tpBaru.length) {
+    rec.perangkat[mapelId].tps = tpBaru;
+  }
+
+  // 2. Tarik BAB dari ATP (Menu 5) + Asesmen Akhir BAB (Menu 14) + Asesmen SAS (Menu 15)
+  const babSet = new Map();
+  atpCocok.forEach(a => {
+    if (a.bab && !babSet.has(a.bab)) babSet.set(a.bab, a.kontenMateri || a.bab);
+  });
+  (pUtama.asesmenList || []).filter(as =>
+    (as.jenis === 'bab' || as.jenis === 'sas') &&
+    String(as.kelas) === kelasAngka &&
+    String(as.semester || '1') === semAngka &&
+    cocokanNamaMapel(as.mapel, namaMapel)
+  ).forEach((as, idx) => {
+    const prefix = as.jenis === 'bab' ? '[Asesmen BAB] ' : '[Asesmen SAS] ';
+    const kode = prefix + (as.bab || as.judul || ('Paket ' + (idx + 1)));
+    if (!babSet.has(kode)) babSet.set(kode, as.tujuanPembelajaran || as.materi || kode);
+  });
+
+  if (babSet.size) {
+    let i = 1;
+    rec.perangkat[mapelId].babs = Array.from(babSet.entries()).map(([kode, lingkup]) => ({
+      id: 'bab_sync_' + (i++),
+      kode: kode,
+      lingkup: lingkup
+    }));
+  }
+
+  autoSave();
+  if (tampilkanNotif) {
+    renderCurrentPage();
+    showToast('Berhasil sinkron: ' + tpBaru.length + ' TP/Asesmen TP & ' + babSet.size + ' BAB/Asesmen Sumatif!');
+  }
+}
+
+function renderPanelPilihAsesmenPerangkat(rec, mapelId) {
+  const pUtama = getDataPerangkatUtama();
+  const { sem, kelas } = appState.context;
+  const kelasAngka = String(kelas).replace(/[^0-9]/g, '') || '1';
+  const semAngka = String(sem).replace(/[^0-9]/g, '') || '1';
+  const mapelObj = MAPEL_LIST.find(m => m.id === mapelId);
+  const namaMapel = mapelObj ? mapelObj.name : mapelId;
+
+  const daftarAsesmen = pUtama ? (pUtama.asesmenList || []).filter(as =>
+    String(as.kelas) === kelasAngka &&
+    String(as.semester || '1') === semAngka &&
+    cocokanNamaMapel(as.mapel, namaMapel)
+  ) : [];
 
   const terpilih = rec.perangkat[mapelId].asesmenTerpilih || '';
   const opsi = daftarAsesmen.map((as, idx) => {
-    const jenisLabel = as.jenis === 'tp' ? 'Menu 13: Asesmen Akhir TP' : (as.jenis === 'bab' ? 'Menu 14: Asesmen Akhir BAB' : 'Menu 15: Asesmen SAS');
+    const jenisLabel = as.jenis === 'tp' ? 'Menu 13 (Formatif - Asesmen TP)'
+                     : as.jenis === 'bab' ? 'Menu 14 (Sumatif - Asesmen BAB)'
+                     : 'Menu 15 (Sumatif - Asesmen SAS)';
     const judul = jenisLabel + ' — ' + (as.bab || as.kodeTp || as.judul || ('Paket ' + (idx + 1)));
     const val = as.id || judul;
     return `<option value="${val}" ${val === terpilih ? 'selected' : ''}>${judul}</option>`;
   }).join('');
 
   return `
-    <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-      <strong style="font-size:12.5px;color:#92400e;">📋 Pilih Asesmen (Menu 13 / 14 / 15):</strong>
-      <select style="flex:1;min-width:240px;padding:6px 8px;border-radius:6px;border:1px solid #d97706;font-size:12.5px;"
+    <div style="background:#fffbeb;border:1.5px solid #f59e0b;border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+      <div style="font-size:13px;font-weight:700;color:#92400e;">📋 Pilih Asesmen (Formatif TP / Sumatif BAB &amp; SAS):</div>
+      <select style="flex:1;min-width:260px;padding:7px 10px;border-radius:7px;border:1px solid #d97706;font-size:13px;background:#fff;"
               onchange="pilihAsesmenAktifMapel('${mapelId}', this.value)">
-        <option value="">-- Semua Kolom TP / BAB Aktif --</option>
+        <option value="">-- Tampilkan Semua Kolom TP (Formatif) &amp; BAB/SAS (Sumatif) --</option>
         ${opsi}
       </select>
-      <button type="button" class="btn btn-yellow btn-sm" onclick="selectedPerangkatMapel='${mapelId}';syncTpDariAtpPerangkat();">🔄 Sinkron TP ATP</button>
+      <button type="button" class="btn btn-green btn-sm" onclick="selectedPerangkatMapel='${mapelId}';openTpModal();">➕ + TP Manual</button>
+      <button type="button" class="btn btn-blue btn-sm" onclick="selectedPerangkatMapel='${mapelId}';openBabModal();">➕ + BAB Manual</button>
     </div>
   `;
 }
@@ -1333,9 +1348,12 @@ function pilihAsesmenAktifMapel(mapelId, asesmenId) {
     const pUtama = getDataPerangkatUtama();
     const asObj = pUtama && (pUtama.asesmenList || []).find(a => (a.id || '') === asesmenId);
     if (asObj) {
-      if (asObj.jenis === 'tp') activeMapelTab = 'formatif';
-      else activeMapelTab = 'sumatif';
-      showToast('Instrumen aktif: ' + (asObj.bab || asObj.kodeTp || asObj.jenis.toUpperCase()));
+      if (asObj.jenis === 'tp') {
+        activeMapelTab = 'formatif';
+      } else {
+        activeMapelTab = 'sumatif';
+      }
+      showToast('Asesmen dipilih: ' + (asObj.bab || asObj.kodeTp || asObj.jenis.toUpperCase()));
     }
   }
   autoSave();
