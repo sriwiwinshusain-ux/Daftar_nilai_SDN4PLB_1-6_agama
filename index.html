@@ -1964,64 +1964,83 @@ navigate('dashboard');
               berubah = true;
             }
           }
-          lastJsonSent = JSON.stringify(cloudData);
-          if (berubah && !sessionStorage.getItem("sudah_reload_cloud")) {
-            sessionStorage.setItem("sudah_reload_cloud", "1");
-            location.reload();
-          } else {
-            sessionStorage.removeItem("sudah_reload_cloud");
-          }
-        }
-      } catch (e) {
-        console.error("Gagal tarik cloud:", e);
+               lastJsonSent = JSON.stringify(cloudData);
+      if (berubah) {
+        try {
+          if (typeof loadState === "function") loadState();
+          if (typeof renderCurrentPage === "function") renderCurrentPage();
+        } catch (eReload) {}
       }
     }
+  } catch (e) {
+    console.error("Gagal tarik cloud:", e);
+  }
+}
 
-    async function kirimKeCloud() {
-      if (isSyncing || !currentToken) return;
-      const semuaData = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        semuaData[k] = localStorage.getItem(k);
-      }
-      const currentJson = JSON.stringify(semuaData);
-      if (currentJson === "{}" || currentJson === lastJsonSent) return;
-
-      isSyncing = true;
-      try {
-        const res = await fetch(dbBaseUrl + "?auth=${currentToken}", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: currentJson
-        });
-        if (res.ok) {
-          lastJsonSent = currentJson;
-          teksKecilEl.innerText = "✅ Tersimpan ke Cloud";
-        }
-      } catch (e) {
-        console.error("Gagal kirim cloud:", e);
-      } finally {
-        isSyncing = false;
-      }
+async function kirimKeCloud() {
+  if (isSyncing || !currentToken) return;
+  const semuaData = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.indexOf("firebase:") !== 0) {
+      semuaData[k] = localStorage.getItem(k);
     }
+  }
+  const currentJson = JSON.stringify(semuaData);
+  if (currentJson === "{}" || currentJson === lastJsonSent) return;
 
-    auth.onAuthStateChanged(async function(user) {
-      if (user) {
-        currentToken = await user.getIdToken();
-        statusEl.innerHTML = "⏳ Memeriksa izin akun <b>" + user.email + "</b>...";
-        await verifikasiDanTarikData();
-        if (syncInterval) clearInterval(syncInterval);
-        syncInterval = setInterval(async function() {
-          if (auth.currentUser) currentToken = await auth.currentUser.getIdToken();
-          kirimKeCloud();
-        }, 4000);
-      } else {
-        currentToken = null;
-        if (syncInterval) clearInterval(syncInterval);
-        layarKunci.style.display = "flex";
-        barKecil.style.display = "none";
-      }
+  isSyncing = true;
+  try {
+    const res = await fetch(dbBaseUrl + `?auth=${currentToken}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: currentJson
     });
+    if (res.ok) {
+      lastJsonSent = currentJson;
+      teksKecilEl.innerText = "✅ Tersimpan ke Cloud";
+    } else {
+      teksKecilEl.innerText = "⚠️ Gagal Cloud (" + res.status + ")";
+    }
+  } catch (e) {
+    console.error("Gagal kirim cloud:", e);
+  } finally {
+    isSyncing = false;
+  }
+}
+
+// Jika dibuka dari dalam aplikasi Perangkat Pembelajaran (iframe), sembunyikan layar login agar tidak berkedip
+const sedangDalamIframeUtama = (function() {
+  try { return window.self !== window.top; } catch (e) { return true; }
+})();
+if (sedangDalamIframeUtama && typeof layarKunci !== "undefined" && layarKunci) {
+  layarKunci.style.display = "none";
+}
+
+auth.onAuthStateChanged(async function(user) {
+  if (user) {
+    currentToken = await user.getIdToken();
+    if (layarKunci) layarKunci.style.display = "none";
+    statusEl.innerHTML = "⏳ Memeriksa izin akun <b>" + user.email + "</b>...";
+    await verifikasiDanTarikData();
+    if (syncInterval) clearInterval(syncInterval);
+    syncInterval = setInterval(async function() {
+      if (auth.currentUser) currentToken = await auth.currentUser.getIdToken();
+      kirimKeCloud();
+    }, 4000);
+  } else {
+    currentToken = null;
+    if (syncInterval) clearInterval(syncInterval);
+    if (sedangDalamIframeUtama) {
+      if (layarKunci) layarKunci.style.display = "none";
+      if (barKecil) barKecil.style.display = "flex";
+      if (teksKecilEl) teksKecilEl.innerText = "✅ Terhubung via Perangkat";
+    } else {
+      layarKunci.style.display = "flex";
+      barKecil.style.display = "none";
+    }
+  }
+});
   })();
 </script>
 
